@@ -1,0 +1,18 @@
+# PDF statements — never commit financial documents
+*.pdf
+CreditCardStatements/
+
+# Parsed data and uploaded files
+data/
+uploads/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+*.egg-info/
+
+# macOS
+.DS_Store

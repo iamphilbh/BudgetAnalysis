@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Family Budget Analysis</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"/>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet"/>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<style>
+:root {
+  --bg: #0f1117;
+  --surface: #1a1d27;
+  --surface2: #22263a;
+  --border: #2e3248;
+  --text: #e2e8f0;
+  --muted: #8892a4;
+  --accent: #6366f1;
+}
+body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', sans-serif; }
+.navbar { background: var(--surface); border-bottom: 1px solid var(--border); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+.card-body { padding: 1.25rem; }
+.stat-card { transition: transform .15s; cursor: default; }
+.stat-card:hover { transform: translateY(-2px); }
+.stat-value { font-size: 1.75rem; font-weight: 700; }
+.stat-label { font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.upload-zone {
+  border: 2px dashed var(--border); border-radius: 12px;
+  padding: 2rem; text-align: center; cursor: pointer;
+  transition: border-color .2s, background .2s;
+}
+.upload-zone.hover, .upload-zone:hover { border-color: var(--accent); background: rgba(99,102,241,.06); }
+.badge-pill { border-radius: 20px; font-size: .75rem; padding: .25em .65em; }
+.table { --bs-table-bg: transparent; --bs-table-color: var(--text); --bs-table-border-color: var(--border); }
+.table tbody tr:hover td { background: rgba(99,102,241,.06); }
+.form-control, .form-select {
+  background: var(--surface2); border: 1px solid var(--border); color: var(--text);
+}
+.form-control:focus, .form-select:focus {
+  background: var(--surface2); border-color: var(--accent); color: var(--text); box-shadow: none;
+}
+.form-control::placeholder { color: var(--muted); }
+.budget-row input[type=number] { width: 110px; }
+.stmt-badge {
+  display: inline-flex; align-items: center; gap: .4rem;
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 8px; padding: .3rem .65rem; font-size: .82rem;
+}
+.stmt-badge .remove { cursor: pointer; color: var(--muted); }
+.stmt-badge .remove:hover { color: #ef4444; }
+.progress { background: var(--surface2); height: 8px; border-radius: 4px; }
+.section-title { font-size: .7rem; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin-bottom: .75rem; }
+.amount-positive { color: #ef4444; }
+.amount-negative { color: #22c55e; }
+.alert-custom { background: var(--surface2); border: 1px solid var(--border); color: var(--muted); font-size: .85rem; }
+</style>
+</head>
+<body>
+
+<nav class="navbar px-4 py-3 mb-4">
+  <span class="fw-bold fs-5"><i class="bi bi-wallet2 me-2 text-indigo-400"></i>Family Budget Analysis</span>
+  <div class="d-flex gap-2 ms-auto">
+    <button class="btn btn-sm btn-outline-secondary" id="btnRescan">
+      <i class="bi bi-arrow-clockwise me-1"></i>Rescan folder
+    </button>
+  </div>
+</nav>
+
+<div class="container-fluid px-4 pb-5">
+
+  <!-- Upload + statements row -->
+  <div class="row g-3 mb-4">
+    <div class="col-lg-4">
+      <div class="upload-zone" id="uploadZone">
+        <i class="bi bi-cloud-upload fs-2 text-muted"></i>
+        <p class="mb-1 mt-2 fw-semibold">Drop a PDF statement here</p>
+        <p class="text-muted small mb-0">or click to browse</p>
+        <input type="file" id="fileInput" accept=".pdf" class="d-none" multiple/>
+      </div>
+      <div id="uploadStatus" class="mt-2 small"></div>
+    </div>
+    <div class="col-lg-8">
+      <div class="card h-100">
+        <div class="card-body">
+          <div class="section-title">Loaded Statements</div>
+          <div id="stmtBadges" class="d-flex flex-wrap gap-2">
+            <span class="text-muted small">No statements loaded yet.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Filters -->
+  <div class="row g-2 mb-4">
+    <div class="col-auto">
+      <select class="form-select form-select-sm" id="filterPeriod">
+        <option value="all">All periods</option>
+      </select>
+    </div>
+    <div class="col-auto">
+      <select class="form-select form-select-sm" id="filterCard">
+        <option value="all">All cards</option>
+      </select>
+    </div>
+    <div class="col-auto">
+      <select class="form-select form-select-sm" id="filterCategory">
+        <option value="all">All categories</option>
+      </select>
+    </div>
+    <div class="col-auto">
+      <select class="form-select form-select-sm" id="filterMonth">
+        <option value="all">All months</option>
+      </select>
+    </div>
+    <div class="col-auto">
+      <select class="form-select form-select-sm" id="filterWeek">
+        <option value="all">All weeks</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- Stat cards -->
+  <div class="row g-3 mb-4" id="statCards">
+    <div class="col-6 col-lg-3">
+      <div class="card stat-card">
+        <div class="card-body">
+          <div class="stat-label">Total Spent</div>
+          <div class="stat-value text-danger" id="statTotal">—</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-lg-3">
+      <div class="card stat-card">
+        <div class="card-body">
+          <div class="stat-label">Payments Made</div>
+          <div class="stat-value text-success" id="statPayments">—</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-lg-3">
+      <div class="card stat-card">
+        <div class="card-body">
+          <div class="stat-label">Credits / Refunds</div>
+          <div class="stat-value text-info" id="statCredits">—</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-lg-3">
+      <div class="card stat-card">
+        <div class="card-body">
+          <div class="stat-label">Transactions</div>
+          <div class="stat-value" id="statCount">—</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Charts -->
+  <div class="row g-3 mb-4">
+    <div class="col-lg-4">
+      <div class="card h-100">
+        <div class="card-body">
+          <div class="section-title">Spending by Category</div>
+          <canvas id="pieChart" height="260"></canvas>
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-8">
+      <div class="card h-100">
+        <div class="card-body">
+          <div class="section-title">Monthly Spending by Category</div>
+          <canvas id="barChart" height="200"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Budget tracker -->
+  <div class="row g-3 mb-4">
+    <div class="col-12">
+      <div class="card">
+        <div class="card-body">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <div class="section-title mb-0">Monthly Budget vs Actual</div>
+            <button class="btn btn-sm btn-outline-primary" id="btnSaveBudgets">
+              <i class="bi bi-floppy me-1"></i>Save budgets
+            </button>
+          </div>
+          <div class="row g-2" id="budgetRows"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Weekly breakdown -->
+  <div class="row g-3 mb-4">
+    <div class="col-lg-8">
+      <div class="card h-100">
+        <div class="card-body">
+          <div class="section-title">Weekly Spending by Category</div>
+          <canvas id="weekChart" height="220"></canvas>
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-4">
+      <div class="card h-100">
+        <div class="card-body">
+          <div class="section-title">Weekly Totals</div>
+          <div class="table-responsive">
+            <table class="table table-sm mb-0">
+              <thead>
+                <tr>
+                  <th class="text-muted fw-normal small">Week of</th>
+                  <th class="text-muted fw-normal small text-end">Spent</th>
+                  <th class="text-muted fw-normal small text-end"># Tx</th>
+                </tr>
+              </thead>
+              <tbody id="weekTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Transactions table -->
+  <div class="card">
+    <div class="card-body">
+      <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
+        <div class="section-title mb-0">Transactions</div>
+        <input type="text" class="form-control form-control-sm w-auto" id="txSearch" placeholder="Search…" style="min-width:200px"/>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+          <thead>
+            <tr>
+              <th class="text-muted fw-normal small" style="cursor:pointer" data-sort="op_date">Date <i class="bi bi-arrow-down-up"></i></th>
+              <th class="text-muted fw-normal small">Description</th>
+              <th class="text-muted fw-normal small" style="cursor:pointer" data-sort="category">Category <i class="bi bi-arrow-down-up"></i></th>
+              <th class="text-muted fw-normal small">Card</th>
+              <th class="text-muted fw-normal small text-end" style="cursor:pointer" data-sort="amount">Amount <i class="bi bi-arrow-down-up"></i></th>
+            </tr>
+          </thead>
+          <tbody id="txBody"></tbody>
+        </table>
+      </div>
+      <div id="txPager" class="d-flex justify-content-between align-items-center mt-3 small text-muted"></div>
+    </div>
+  </div>
+
+</div><!-- /container -->
+
+<script>
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+let allStatements = [];
+let allBudgets    = {};
+let pieChart, barChart, weekChart;
+let sortCol = 'op_date', sortAsc = true;
+let txPage = 1;
+const PAGE_SIZE = 50;
+
+const CATEGORY_COLORS = {
+  'Groceries & Retail':       '#4ade80',
+  'Dining Out':               '#f87171',
+  'Personal & Household':     '#60a5fa',
+  'Professional & Financial': '#c084fc',
+  'Home Renovation':          '#a78bfa',
+  'Health & Education':       '#34d399',
+  'Transportation':           '#fb923c',
+  'Entertainment & Travel':   '#f472b6',
+  'Foreign Currency':         '#94a3b8',
+};
+
+const fmt = n => '$' + Math.abs(n).toLocaleString('en-CA', {minimumFractionDigits:2, maximumFractionDigits:2});
+
+// ---------------------------------------------------------------------------
+// Load data
+// ---------------------------------------------------------------------------
+async function loadData() {
+  const res = await fetch('/api/data');
+  const d   = await res.json();
+  allStatements = d.statements || [];
+  allBudgets    = d.budgets    || {};
+  render();
+}
+
+// ---------------------------------------------------------------------------
+// Filtering helpers
+// ---------------------------------------------------------------------------
+function getFilters() {
+  return {
+    period:   document.getElementById('filterPeriod').value,
+    card:     document.getElementById('filterCard').value,
+    category: document.getElementById('filterCategory').value,
+    month:    document.getElementById('filterMonth').value,
+    week:     document.getElementById('filterWeek').value,
+    search:   document.getElementById('txSearch').value.toLowerCase(),
+  };
+}
+
+function filteredTransactions() {
+  const f = getFilters();
+  let txs = [];
+
+  for (const stmt of allStatements) {
+    if (f.period !== 'all' && stmt.filename !== f.period) continue;
+    for (const t of stmt.transactions) {
+      if (f.card     !== 'all' && t.card     !== f.card)                       continue;
+      if (f.category !== 'all' && t.category !== f.category)                   continue;
+      if (f.month    !== 'all' && (!t.op_date || t.op_date.substring(0,7) !== f.month)) continue;
+      if (f.week     !== 'all' && getWeekStart(t.op_date) !== f.week)          continue;
+      if (f.search && !t.description.toLowerCase().includes(f.search) &&
+          !t.category.toLowerCase().includes(f.search)) continue;
+      txs.push({...t, _filename: stmt.filename});
+    }
+  }
+
+  txs.sort((a, b) => {
+    let av = a[sortCol] ?? '', bv = b[sortCol] ?? '';
+    if (typeof av === 'number') return sortAsc ? av - bv : bv - av;
+    return sortAsc ? av.localeCompare(bv) : bv.localeCompare(av);
+  });
+
+  return txs;
+}
+
+function filteredPayments() {
+  const f = getFilters();
+  let pays = [];
+  for (const stmt of allStatements) {
+    if (f.period !== 'all' && stmt.filename !== f.period) continue;
+    pays.push(...(stmt.payments || []));
+  }
+  return pays;
+}
+
+// ---------------------------------------------------------------------------
+// Populate filter dropdowns
+// ---------------------------------------------------------------------------
+function populateFilters() {
+  const allTxs    = allStatements.flatMap(s => s.transactions);
+  const periods   = [...new Set(allStatements.map(s => s.filename))];
+  const cards     = [...new Set(allTxs.map(t => t.card))];
+  const cats      = [...new Set(allTxs.map(t => t.category))].sort();
+  const months    = [...new Set(allTxs.map(t => t.op_date?.substring(0,7)).filter(Boolean))].sort();
+
+  const setPeriod = document.getElementById('filterPeriod');
+  const curPeriod = setPeriod.value;
+  setPeriod.innerHTML = '<option value="all">All periods</option>' +
+    periods.map(p => `<option value="${p}">${p.replace('.pdf','')}</option>`).join('');
+  if (periods.includes(curPeriod)) setPeriod.value = curPeriod;
+
+  const setCard = document.getElementById('filterCard');
+  const curCard = setCard.value;
+  setCard.innerHTML = '<option value="all">All cards</option>' +
+    cards.map(c => `<option value="${c}">Card …${c}</option>`).join('');
+  if (cards.includes(curCard)) setCard.value = curCard;
+
+  const setCat = document.getElementById('filterCategory');
+  const curCat = setCat.value;
+  setCat.innerHTML = '<option value="all">All categories</option>' +
+    cats.map(c => `<option value="${c}">${c}</option>`).join('');
+  if (cats.includes(curCat)) setCat.value = curCat;
+
+  const setMonth = document.getElementById('filterMonth');
+  const curMonth = setMonth.value;
+  setMonth.innerHTML = '<option value="all">All months</option>' +
+    months.map(m => `<option value="${m}">${m}</option>`).join('');
+  if (months.includes(curMonth)) setMonth.value = curMonth;
+
+  populateWeeks(allTxs);
+}
+
+function populateWeeks(allTxs) {
+  const selectedMonth = document.getElementById('filterMonth').value;
+  const setWeek = document.getElementById('filterWeek');
+  const curWeek = setWeek.value;
+
+  const weeks = [...new Set(
+    allTxs
+      .filter(t => t.op_date && (selectedMonth === 'all' || t.op_date.substring(0,7) === selectedMonth))
+      .map(t => getWeekStart(t.op_date))
+  )].sort();
+
+  setWeek.innerHTML = '<option value="all">All weeks</option>' +
+    weeks.map(w => `<option value="${w}">Week of ${w}</option>`).join('');
+  if (weeks.includes(curWeek)) setWeek.value = curWeek;
+}
+
+// ---------------------------------------------------------------------------
+// Statement badges
+// ---------------------------------------------------------------------------
+function renderStatementBadges() {
+  const el = document.getElementById('stmtBadges');
+  if (!allStatements.length) {
+    el.innerHTML = '<span class="text-muted small">No statements loaded yet.</span>';
+    return;
+  }
+  el.innerHTML = allStatements.map(s => `
+    <span class="stmt-badge">
+      <i class="bi bi-file-earmark-text text-primary"></i>
+      ${s.period_start || ''} → ${s.period_end || s.filename}
+      <span class="remove" data-file="${s.filename}" title="Remove"><i class="bi bi-x"></i></span>
+    </span>`).join('');
+  el.querySelectorAll('.remove').forEach(btn => {
+    btn.addEventListener('click', () => deleteStatement(btn.dataset.file));
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Stat cards
+// ---------------------------------------------------------------------------
+function renderStats(txs, pays) {
+  const total    = txs.reduce((s, t) => s + (t.amount > 0 ? t.amount : 0), 0);
+  const credits  = txs.reduce((s, t) => s + (t.amount < 0 ? -t.amount : 0), 0);
+  const payments = pays.reduce((s, p) => s + p.amount, 0);
+  document.getElementById('statTotal').textContent    = fmt(total);
+  document.getElementById('statPayments').textContent = fmt(payments);
+  document.getElementById('statCredits').textContent  = fmt(credits);
+  document.getElementById('statCount').textContent    = txs.length;
+}
+
+// ---------------------------------------------------------------------------
+// Charts
+// ---------------------------------------------------------------------------
+function renderPie(txs) {
+  const bycat = {};
+  for (const t of txs) {
+    if (t.amount > 0) bycat[t.category] = (bycat[t.category] || 0) + t.amount;
+  }
+  const labels = Object.keys(bycat).sort((a, b) => bycat[b] - bycat[a]);
+  const data   = labels.map(l => +bycat[l].toFixed(2));
+  const colors = labels.map(l => CATEGORY_COLORS[l] || '#6366f1');
+
+  if (pieChart) pieChart.destroy();
+  pieChart = new Chart(document.getElementById('pieChart'), {
+    type: 'doughnut',
+    data: { labels, datasets: [{ data, backgroundColor: colors, borderColor: '#1a1d27', borderWidth: 2 }] },
+    options: {
+      plugins: {
+        legend: { position: 'bottom', labels: { color: '#8892a4', boxWidth: 12, font: { size: 11 } } },
+        tooltip: { callbacks: { label: ctx => ` ${ctx.label}: ${fmt(ctx.raw)} (${(ctx.raw / data.reduce((a,b)=>a+b,0)*100).toFixed(1)}%)` } },
+      },
+      cutout: '62%',
+    },
+  });
+}
+
+function renderBar() {
+  // Group by period → category
+  const periods = allStatements.map(s => (s.period_end || s.filename).substring(0, 7));
+  const cats    = [...new Set(allStatements.flatMap(s => s.transactions.map(t => t.category)))].sort();
+
+  const datasets = cats.map(cat => {
+    const data = allStatements.map(s =>
+      +s.transactions.filter(t => t.category === cat && t.amount > 0)
+        .reduce((sum, t) => sum + t.amount, 0).toFixed(2)
+    );
+    return {
+      label: cat,
+      data,
+      backgroundColor: CATEGORY_COLORS[cat] || '#6366f1',
+      borderRadius: 4,
+      borderSkipped: false,
+    };
+  });
+
+  if (barChart) barChart.destroy();
+  barChart = new Chart(document.getElementById('barChart'), {
+    type: 'bar',
+    data: { labels: periods, datasets },
+    options: {
+      plugins: {
+        legend: { position: 'bottom', labels: { color: '#8892a4', boxWidth: 12, font: { size: 11 } } },
+        tooltip: { mode: 'index', callbacks: { label: ctx => ` ${ctx.dataset.label}: ${fmt(ctx.raw)}` } },
+      },
+      scales: {
+        x: { stacked: true, ticks: { color: '#8892a4' }, grid: { color: '#2e3248' } },
+        y: { stacked: true, ticks: { color: '#8892a4', callback: v => '$' + v.toLocaleString() }, grid: { color: '#2e3248' } },
+      },
+      responsive: true,
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Weekly breakdown
+// ---------------------------------------------------------------------------
+function getWeekStart(dateStr) {
+  const d = new Date(dateStr + 'T12:00:00');
+  const day = d.getDay(); // 0=Sun
+  d.setDate(d.getDate() - (day === 0 ? 6 : day - 1)); // back to Monday
+  return d.toISOString().substring(0, 10);
+}
+
+function renderWeekly(txs) {
+  // Group by week start date
+  const weekTotals = {};   // weekStart → total
+  const weekByCat  = {};   // weekStart → { cat: total }
+  const weekCount  = {};   // weekStart → tx count
+
+  for (const t of txs) {
+    if (!t.op_date || t.amount <= 0) continue;
+    const w = getWeekStart(t.op_date);
+    weekTotals[w] = (weekTotals[w] || 0) + t.amount;
+    weekCount[w]  = (weekCount[w]  || 0) + 1;
+    if (!weekByCat[w]) weekByCat[w] = {};
+    weekByCat[w][t.category] = (weekByCat[w][t.category] || 0) + t.amount;
+  }
+
+  const weeks = Object.keys(weekTotals).sort();
+  const cats  = [...new Set(txs.filter(t=>t.amount>0).map(t => t.category))].sort();
+
+  // Stacked bar chart
+  const datasets = cats.map(cat => ({
+    label: cat,
+    data: weeks.map(w => +(weekByCat[w]?.[cat] || 0).toFixed(2)),
+    backgroundColor: CATEGORY_COLORS[cat] || '#6366f1',
+    borderRadius: 4,
+    borderSkipped: false,
+  }));
+
+  if (weekChart) weekChart.destroy();
+  if (weeks.length) {
+    weekChart = new Chart(document.getElementById('weekChart'), {
+      type: 'bar',
+      data: { labels: weeks, datasets },
+      options: {
+        plugins: {
+          legend: { position: 'bottom', labels: { color: '#8892a4', boxWidth: 12, font: { size: 11 } } },
+          tooltip: {
+            mode: 'index',
+            callbacks: {
+              title: ([ctx]) => `Week of ${ctx.label}`,
+              label: ctx => ctx.raw > 0 ? ` ${ctx.dataset.label}: ${fmt(ctx.raw)}` : null,
+              footer: items => ` Total: ${fmt(items.reduce((s,i)=>s+i.raw,0))}`,
+            },
+          },
+        },
+        scales: {
+          x: { stacked: true, ticks: { color: '#8892a4' }, grid: { color: '#2e3248' } },
+          y: { stacked: true, ticks: { color: '#8892a4', callback: v => '$' + v.toLocaleString() }, grid: { color: '#2e3248' } },
+        },
+        responsive: true,
+      },
+    });
+  }
+
+  // Weekly totals table
+  const tbody = document.getElementById('weekTableBody');
+  if (!weeks.length) {
+    tbody.innerHTML = '<tr><td colspan="3" class="text-muted small text-center py-3">No data</td></tr>';
+    return;
+  }
+  const grandTotal = Object.values(weekTotals).reduce((s,v)=>s+v,0);
+  tbody.innerHTML = weeks.map(w => {
+    const total = weekTotals[w];
+    const pct   = grandTotal > 0 ? (total / grandTotal * 100).toFixed(0) : 0;
+    return `<tr>
+      <td class="small">${w}</td>
+      <td class="text-end small fw-semibold amount-positive">${fmt(total)}</td>
+      <td class="text-end small text-muted">${weekCount[w]}</td>
+    </tr>`;
+  }).join('') + `<tr style="border-top:1px solid var(--border)">
+    <td class="small text-muted">Total</td>
+    <td class="text-end small fw-bold amount-positive">${fmt(grandTotal)}</td>
+    <td class="text-end small text-muted">${txs.filter(t=>t.amount>0).length}</td>
+  </tr>`;
+}
+
+// ---------------------------------------------------------------------------
+// Budget tracker
+// ---------------------------------------------------------------------------
+function renderBudgets(txs) {
+  const bycat = {};
+  for (const t of txs) {
+    if (t.amount > 0) bycat[t.category] = (bycat[t.category] || 0) + t.amount;
+  }
+  // All known categories (union of actual + budget keys)
+  const cats = [...new Set([...Object.keys(bycat), ...Object.keys(allBudgets)])].sort();
+
+  const stmtCount = allStatements.length || 1;
+
+  const el = document.getElementById('budgetRows');
+  el.innerHTML = cats.map(cat => {
+    const actual  = bycat[cat] || 0;
+    const budget  = allBudgets[cat] || 0;
+    const monthly = actual / stmtCount;
+    const pct     = budget > 0 ? Math.min((monthly / budget) * 100, 100) : 0;
+    const over    = budget > 0 && monthly > budget;
+    const color   = CATEGORY_COLORS[cat] || '#6366f1';
+    return `
+      <div class="col-12 col-md-6 col-xl-4 budget-row">
+        <div class="p-3 rounded" style="background:var(--surface2);border:1px solid var(--border)">
+          <div class="d-flex justify-content-between align-items-center mb-1">
+            <span class="small fw-semibold" style="color:${color}">${cat}</span>
+            <span class="small text-muted">${fmt(monthly)}<span class="text-muted"> / mo</span></span>
+          </div>
+          <div class="progress mb-2">
+            <div class="progress-bar" style="width:${pct}%;background:${over?'#ef4444':color}"></div>
+          </div>
+          <div class="d-flex align-items-center gap-2">
+            <span class="small text-muted">Budget:</span>
+            <input type="number" class="form-control form-control-sm budget-input" data-cat="${cat}"
+              value="${budget || ''}" placeholder="0" min="0" step="10"/>
+            ${over ? `<span class="badge bg-danger badge-pill">Over</span>` : ''}
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+// ---------------------------------------------------------------------------
+// Transaction table
+// ---------------------------------------------------------------------------
+function renderTable(txs) {
+  const total = txs.length;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  txPage = Math.min(txPage, pages);
+  const slice = txs.slice((txPage - 1) * PAGE_SIZE, txPage * PAGE_SIZE);
+
+  const tbody = document.getElementById('txBody');
+  if (!slice.length) {
+    tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-4">No transactions match the current filters.</td></tr>';
+  } else {
+    tbody.innerHTML = slice.map(t => {
+      const cls   = t.amount < 0 ? 'amount-negative' : 'amount-positive';
+      const sign  = t.amount < 0 ? '−' : '';
+      const color = CATEGORY_COLORS[t.category] || '#6366f1';
+      return `<tr>
+        <td class="text-muted small">${t.op_date || '—'}</td>
+        <td class="small">${t.description}</td>
+        <td><span class="badge badge-pill" style="background:${color}22;color:${color};border:1px solid ${color}44">${t.category}</span></td>
+        <td class="small text-muted">…${t.card}</td>
+        <td class="text-end fw-semibold ${cls}">${sign}${fmt(t.amount)}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  const pager = document.getElementById('txPager');
+  pager.innerHTML = `
+    <span>Showing ${(txPage-1)*PAGE_SIZE+1}–${Math.min(txPage*PAGE_SIZE, total)} of ${total}</span>
+    <div class="d-flex gap-2">
+      <button class="btn btn-sm btn-outline-secondary" id="prevPage" ${txPage===1?'disabled':''}>‹ Prev</button>
+      <button class="btn btn-sm btn-outline-secondary" id="nextPage" ${txPage>=pages?'disabled':''}>Next ›</button>
+    </div>`;
+  document.getElementById('prevPage')?.addEventListener('click', () => { txPage--; renderTable(txs); });
+  document.getElementById('nextPage')?.addEventListener('click', () => { txPage++; renderTable(txs); });
+}
+
+// ---------------------------------------------------------------------------
+// Main render
+// ---------------------------------------------------------------------------
+function render() {
+  populateFilters();
+  renderStatementBadges();
+  const txs  = filteredTransactions();
+  const pays = filteredPayments();
+  renderStats(txs, pays);
+  renderPie(txs);
+  renderBar();
+  renderWeekly(txs);
+  renderBudgets(txs);
+  renderTable(txs);
+}
+
+// ---------------------------------------------------------------------------
+// Upload
+// ---------------------------------------------------------------------------
+async function uploadFile(file) {
+  const status = document.getElementById('uploadStatus');
+  status.innerHTML = `<span class="text-muted"><i class="bi bi-hourglass-split me-1"></i>Parsing ${file.name}…</span>`;
+  const form = new FormData();
+  form.append('file', file);
+  try {
+    const res  = await fetch('/upload', { method: 'POST', body: form });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    status.innerHTML = `<span class="text-success"><i class="bi bi-check-circle me-1"></i>${file.name} loaded.</span>`;
+    await loadData();
+  } catch (e) {
+    status.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-circle me-1"></i>${e.message}</span>`;
+  }
+}
+
+async function deleteStatement(filename) {
+  await fetch('/api/delete/' + encodeURIComponent(filename), { method: 'DELETE' });
+  await loadData();
+}
+
+// ---------------------------------------------------------------------------
+// Events
+// ---------------------------------------------------------------------------
+document.addEventListener('DOMContentLoaded', () => {
+  loadData();
+
+  // Upload zone
+  const zone  = document.getElementById('uploadZone');
+  const input = document.getElementById('fileInput');
+  zone.addEventListener('click',      () => input.click());
+  zone.addEventListener('dragover',   e => { e.preventDefault(); zone.classList.add('hover'); });
+  zone.addEventListener('dragleave',  ()  => zone.classList.remove('hover'));
+  zone.addEventListener('drop', e => {
+    e.preventDefault(); zone.classList.remove('hover');
+    [...e.dataTransfer.files].forEach(uploadFile);
+  });
+  input.addEventListener('change', () => [...input.files].forEach(uploadFile));
+
+  // Filters
+  ['filterPeriod','filterCard','filterCategory','filterWeek'].forEach(id =>
+    document.getElementById(id).addEventListener('change', () => { txPage=1; render(); })
+  );
+  document.getElementById('filterMonth').addEventListener('change', () => {
+    // Reset week when month changes, then repopulate week options
+    document.getElementById('filterWeek').value = 'all';
+    populateWeeks(allStatements.flatMap(s => s.transactions));
+    txPage = 1;
+    render();
+  });
+  document.getElementById('txSearch').addEventListener('input', () => { txPage=1; render(); });
+
+  // Sort
+  document.querySelectorAll('th[data-sort]').forEach(th =>
+    th.addEventListener('click', () => {
+      const col = th.dataset.sort;
+      if (sortCol === col) sortAsc = !sortAsc; else { sortCol = col; sortAsc = true; }
+      txPage = 1;
+      renderTable(filteredTransactions());
+    })
+  );
+
+  // Save budgets
+  document.getElementById('btnSaveBudgets').addEventListener('click', async () => {
+    const budgets = {};
+    document.querySelectorAll('.budget-input').forEach(el => {
+      const val = parseFloat(el.value);
+      if (!isNaN(val) && val > 0) budgets[el.dataset.cat] = val;
+    });
+    allBudgets = budgets;
+    await fetch('/api/budgets', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(budgets) });
+    render();
+  });
+
+  // Rescan
+  document.getElementById('btnRescan').addEventListener('click', async () => {
+    const btn = document.getElementById('btnRescan');
+    btn.disabled = true; btn.innerHTML = '<i class="bi bi-hourglass-split me-1"></i>Scanning…';
+    await fetch('/api/rescan', { method: 'POST' });
+    await loadData();
+    btn.disabled = false; btn.innerHTML = '<i class="bi bi-arrow-clockwise me-1"></i>Rescan folder';
+  });
+});
+</script>
+</body>
+</html>
